@@ -1,15 +1,46 @@
 """Exposer le catalogue et le calcul des tickets avec FastAPI."""
 
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 
 from fastapi import FastAPI, HTTPException
 
-from supermarket_receipt_api.checkout import CATALOG, checkout
+from supermarket_receipt_api.catalog_db import fetch_products
+from supermarket_receipt_api.checkout import CATALOG, build_catalog, checkout, replace_catalog
 from supermarket_receipt_api.schemas import CheckoutRequest, ReceiptResponse
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Charger les produits depuis PostgreSQL au démarrage, si DATABASE_URL est définie.
+
+    Sans DATABASE_URL, l'API garde le catalogue par défaut du code. Avec elle, une base
+    injoignable ou un catalogue invalide arrête le démarrage : aucun repli silencieux. Le
+    catalogue est lu une seule fois ; un prix modifié en base demande un redémarrage.
+
+    Args:
+        app (FastAPI): Application qui démarre ; elle n'est pas modifiée.
+
+    Yields:
+        None: La main revient à FastAPI pendant que l'API sert les requêtes.
+
+    Raises:
+        psycopg.Error: Si la lecture de la base échoue.
+        TypeError: Si une ligne de la table contient un champ du mauvais type.
+        ValueError: Si les lignes lues ne forment pas un catalogue valide.
+    """
+    database_url = os.environ.get("DATABASE_URL")
+    if database_url:
+        replace_catalog(build_catalog(fetch_products(database_url)))
+    yield
+
+
 app = FastAPI(
-    title="Supermarket Receipt API", description="Fil rouge du module Usine logicielle & CI/CD"
+    title="Supermarket Receipt API",
+    description="Fil rouge du module Usine logicielle & CI/CD",
+    lifespan=lifespan,
 )
 
 
@@ -39,9 +70,10 @@ def version() -> dict[str, str]:
 
 @app.get("/catalog")
 def read_catalog() -> dict[str, list[dict[str, object]]]:
-    """Renvoyer les quatre produits et les offres du catalogue pédagogique.
+    """Renvoyer les produits du catalogue et leurs offres.
 
-    Aucun effet de bord ; les appels suivants ne dépendent pas des réponses précédentes.
+    Aucun effet de bord ; les appels suivants ne dépendent pas des réponses précédentes. Le
+    catalogue est celui du code, ou celui de PostgreSQL lu au démarrage.
 
     Returns:
         dict[str, list[dict[str, object]]]: Dictionnaire dont la clé "products" contient

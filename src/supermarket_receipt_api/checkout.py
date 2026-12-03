@@ -1,9 +1,11 @@
 """Moteur de caisse pédagogique inspiré du Supermarket Receipt Kata d'Emily Bache.
 
 Les contrats décrivent le comportement attendu, pas une garantie de correction du starter.
-Voir docs/contrat.md et THIRD_PARTY_NOTICES.md. Aucun stockage ni appel réseau.
+Voir docs/contrat.md et THIRD_PARTY_NOTICES.md. Aucun stockage ni appel réseau : au démarrage,
+l'API peut remplacer le catalogue par défaut par les produits lus dans PostgreSQL (catalog_db.py).
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 
@@ -30,12 +32,107 @@ class Product:
     discount_percent: int = 0
 
 
-CATALOG = {
-    "toothbrush": Product("toothbrush", "Brosse à dents", "piece", 99, "three_for_two"),
-    "apples": Product("apples", "Pommes", "gram", 199, "percentage", 20),
-    "rice": Product("rice", "Sac de riz", "piece", 249, "percentage", 10),
-    "milk": Product("milk", "Brique de lait", "piece", 100, "none"),
+# Règles de promotion, versionnées avec le code : identifiant produit -> (offre, pourcentage).
+# Un produit absent de ce dictionnaire n'a pas de promotion.
+PROMOTIONS = {
+    "toothbrush": ("three_for_two", 0),
+    "apples": ("percentage", 20),
+    "rice": ("percentage", 10),
 }
+
+# Produits et prix utilisés sans base de données, identiques aux lignes de db/init.sql.
+DEFAULT_PRODUCTS = (
+    ("toothbrush", "Brosse à dents", "piece", 99),
+    ("apples", "Pommes", "gram", 199),
+    ("rice", "Sac de riz", "piece", 249),
+    ("milk", "Brique de lait", "piece", 100),
+)
+
+
+def make_product(product_id: str, name: str, unit: str, unit_price_cents: int) -> Product:
+    """Associer un produit et son prix à la promotion définie dans le code.
+
+    Aucun effet de bord ; un produit sans règle dans PROMOTIONS n'a pas de promotion.
+
+    Args:
+        product_id (str): Identifiant exact du produit, non vide.
+        name (str): Nom du produit, non vide.
+        unit (str): Unité de vente, "piece" ou "gram".
+        unit_price_cents (int): Prix en centimes par pièce ou kilogramme, positif ou nul,
+            hors booléen.
+
+    Returns:
+        Product: Produit immuable, avec l'offre et le pourcentage de PROMOTIONS.
+
+    Raises:
+        TypeError: Si un champ n'a pas le type attendu.
+        ValueError: Si l'identifiant ou le nom est vide, si l'unité est inconnue ou si le prix
+            est négatif.
+    """
+    if type(product_id) is not str or type(name) is not str or type(unit) is not str:
+        raise TypeError("product_id, name et unit doivent être des chaînes.")
+    if type(unit_price_cents) is not int:
+        raise TypeError("unit_price_cents doit être un entier, hors booléen.")
+    if not product_id or not name:
+        raise ValueError("product_id et name ne doivent pas être vides.")
+    if unit not in ("piece", "gram"):
+        raise ValueError("unit doit être piece ou gram.")
+    if unit_price_cents < 0:
+        raise ValueError("unit_price_cents doit être supérieur ou égal à 0.")
+    promotion, discount_percent = PROMOTIONS.get(product_id, ("none", 0))
+    return Product(product_id, name, unit, unit_price_cents, promotion, discount_percent)
+
+
+def build_catalog(rows: Iterable[tuple[str, str, str, int]]) -> dict[str, Product]:
+    """Construire un catalogue à partir de lignes (identifiant, nom, unité, prix).
+
+    Aucun effet de bord ; l'ordre des lignes est conservé.
+
+    Args:
+        rows (Iterable[tuple[str, str, str, int]]): Lignes du catalogue par défaut ou de la
+            table products de PostgreSQL.
+
+    Returns:
+        dict[str, Product]: Produits indexés par identifiant, promotions comprises.
+
+    Raises:
+        TypeError: Si une ligne contient un champ du mauvais type.
+        ValueError: Si une ligne est invalide, si un identifiant est en double ou si aucune
+            ligne n'est fournie.
+    """
+    catalog: dict[str, Product] = {}
+    for row in rows:
+        product = make_product(*row)
+        if product.product_id in catalog:
+            raise ValueError(f"product_id en double dans le catalogue : {product.product_id!r}.")
+        catalog[product.product_id] = product
+    if not catalog:
+        raise ValueError("Le catalogue doit contenir au moins un produit.")
+    return catalog
+
+
+CATALOG = build_catalog(DEFAULT_PRODUCTS)
+
+
+def replace_catalog(catalog: dict[str, Product]) -> None:
+    """Remplacer le contenu du catalogue utilisé par le moteur et par GET /catalog.
+
+    Modifie CATALOG sur place. L'API l'appelle une fois, au démarrage, quand elle lit les
+    produits dans PostgreSQL ; les fonctions de calcul n'en dépendent pas autrement.
+
+    Args:
+        catalog (dict[str, Product]): Catalogue non vide, construit par build_catalog.
+
+    Returns:
+        None: CATALOG contient ensuite exactement les produits fournis.
+
+    Raises:
+        ValueError: Si le catalogue fourni est vide.
+    """
+    if not catalog:
+        raise ValueError("Le catalogue doit contenir au moins un produit.")
+    CATALOG.clear()
+    CATALOG.update(catalog)
 
 
 def validate_quantity(quantity: int) -> int:
@@ -93,7 +190,7 @@ def get_product(product_id: str) -> Product:
     Aucun effet de bord ; le catalogue n'est pas modifié.
 
     Args:
-        product_id (str): Identifiant parmi "toothbrush", "apples", "rice" ou "milk".
+        product_id (str): Identifiant exact d'un produit du catalogue, par exemple "milk".
 
     Returns:
         Product: Produit immuable correspondant à l'identifiant.
@@ -105,9 +202,7 @@ def get_product(product_id: str) -> Product:
     if type(product_id) is not str:
         raise TypeError("product_id doit être une chaîne du catalogue.")
     if product_id not in CATALOG:
-        raise ValueError(
-            f"product_id inconnu : {product_id!r} ; attendu : toothbrush, apples, rice ou milk."
-        )
+        raise ValueError(f"product_id inconnu : {product_id!r} ; attendu : {', '.join(CATALOG)}.")
     return CATALOG[product_id]
 
 
