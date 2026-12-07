@@ -19,11 +19,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: "Installer Python et uv"
-        uses: "astral-sh/setup-uv@v10.2.0"
-        with:
-          python-version: "3.13"
-          enable-cache: false
+      - name: "Préparer l'environnement"
+        uses: "./.github/actions/preparer"
 
       - name: "Installer les dépendances"
         run: "uv sync --locked"
@@ -46,3 +43,27 @@ jobs:
         with:
           name: "coverage-report"
           path: "htmlcov/"
+
+
+  build:
+    name: "Build du paquet"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 5
+    needs: "ci"
+    steps:
+      - name: "Récupérer le code"
+        uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+
+      - name: "Préparer l'environnement"
+        uses: "./.github/actions/preparer"
+
+      - name: "Construire le paquet"
+        run: "uv build"
+
+      - name: "Uploader la distribution"
+        uses: "actions/upload-artifact@v4"
+        with:
+          name: "dist"
+          path: "dist/"
