@@ -1,0 +1,11 @@
+name: "Préparer Python et uv"
+description: "Installe Python et uv avec le cache activé"
+
+runs:
+  using: "composite"
+  steps:
+    - name: "Installer Python et uv"
+      uses: "astral-sh/setup-uv@v10.2.0"
+      with:
+        python-version: "3.13"
+        enable-cache: true
