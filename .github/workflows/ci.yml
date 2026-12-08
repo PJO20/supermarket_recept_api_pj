@@ -4,6 +4,7 @@ name: "CI J2"
   push:
     branches: ["main"]
   pull_request:
+    types: ["opened", "reopened", "synchronize"]
   workflow_dispatch:
 
 permissions:
@@ -97,6 +98,7 @@ jobs:
 
   image:
     needs: "checks"
+    if: github.event_name == 'push'
     runs-on: "ubuntu-24.04-arm"
     timeout-minutes: 15
     permissions:
@@ -135,3 +137,36 @@ jobs:
         run: |
           echo "Tag : $IMAGE:${{ github.sha }}"
           docker inspect --format 'Digest : {{index .RepoDigests 0}}' "$IMAGE:${{ github.sha }}"
+
+  deploy:
+    needs: "image"
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      vars.ENABLE_LOCAL_DEPLOY == 'true'
+    runs-on: ["self-hosted", "docker-td"]
+    timeout-minutes: 10
+    concurrency:
+      group: "deploy-supermarket-td"
+      cancel-in-progress: false
+    env:
+      IMAGE_TAG: "${{ github.sha }}"
+    steps:
+      - name: "Récupérer le code"
+        uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+
+      - name: "Déployer l'API et PostgreSQL"
+        run: docker compose up -d --wait
+
+      - name: "Vérifier la version servie"
+        run: |
+          version=$(curl --fail --silent --show-error --retry 10 --retry-all-errors \
+            --retry-delay 1 --max-time 3 http://127.0.0.1:8000/version)
+          echo "Réponse de /version : $version"
+          echo "SHA attendu : $GITHUB_SHA"
+          echo "$version" | grep -q "$GITHUB_SHA"
+
+      - name: "Afficher l'état des services"
+        run: docker compose ps
