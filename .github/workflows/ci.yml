@@ -94,3 +94,44 @@ jobs:
           GH_REPO: "${{ github.repository }}"
           PR: "${{ github.event.pull_request.number }}"
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  image:
+    needs: "checks"
+    runs-on: "ubuntu-24.04-arm"
+    timeout-minutes: 15
+    permissions:
+      contents: "read"
+      packages: "write"
+    env:
+      IMAGE: "ghcr.io/pjo20/supermarket-api"
+    steps:
+      - name: "Récupérer le code"
+        uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+
+      - name: "Tester dans Docker"
+        run: |
+          docker build -f Dockerfile.test -t supermarket-api:test .
+          docker run --rm supermarket-api:test
+
+      - name: "Construire l'image"
+        run: >-
+          docker build --build-arg APP_VERSION=${{ github.sha }}
+          -t "$IMAGE:${{ github.sha }}" .
+
+      - name: "Vérifier l'image avec PostgreSQL"
+        run: bash scripts/verify-image.sh "$IMAGE:${{ github.sha }}"
+
+      - name: "Se connecter à GHCR"
+        env:
+          TOKEN: "${{ github.token }}"
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: "Publier l'image"
+        run: docker push "$IMAGE:${{ github.sha }}"
+
+      - name: "Afficher tag et digest"
+        run: |
+          echo "Tag : $IMAGE:${{ github.sha }}"
+          docker inspect --format 'Digest : {{index .RepoDigests 0}}' "$IMAGE:${{ github.sha }}"
