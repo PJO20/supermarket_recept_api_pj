@@ -1,48 +1,172 @@
-name: "CI"
+name: "CI J2"
 
-"on": ["push", "pull_request"]
+"on":
+  push:
+    branches: ["main"]
+  pull_request:
+    types: ["opened", "reopened", "synchronize"]
+  workflow_dispatch:
 
 permissions:
   contents: "read"
 
+concurrency:
+  group: "${{ github.workflow }}-${{ github.ref }}"
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  ci:
-    name: "CI - ${{ matrix.check }}"
+  checks:
+    name: "CI (${{ matrix.check }})"
     runs-on: "ubuntu-latest"
     timeout-minutes: 5
     strategy:
+      fail-fast: false
       matrix:
-        check: ["lint", "format", "tests"]
+        include:
+          - check: "lint"
+            command: "uv run ruff check ."
+          - check: "format"
+            command: "uv run ruff format --check ."
+          - check: "tests"
+            command: >-
+              uv run pytest tests/unit tests/integration -v
+              --cov=supermarket_receipt_api --cov-branch
+              --cov-report=term-missing --cov-report=html:htmlcov
     steps:
       - name: "Récupérer le code"
         uses: "actions/checkout@v7.0.1"
         with:
           persist-credentials: false
 
-      - name: "Installer Python et uv"
-        uses: "astral-sh/setup-uv@v10.2.0"
+      - name: "Préparer le projet"
+        uses: "./.github/actions/preparer"
+
+      - name: "Exécuter le contrôle"
+        id: "check"
+        run: "${{ matrix.command }}"
+
+      - name: "Conserver le rapport de couverture"
+        if: >-
+          !cancelled() && matrix.check == 'tests' &&
+          (steps.check.outcome == 'success' || steps.check.outcome == 'failure')
+        uses: "actions/upload-artifact@v7.0.1"
         with:
-          python-version: "3.13"
-          enable-cache: false
-
-      - name: "Installer les dépendances"
-        run: "uv sync --locked"
-
-      - name: "Lint (ruff check)"
-        if: "matrix.check == 'lint'"
-        run: "uv run ruff check ."
-
-      - name: "Format (ruff format --check)"
-        if: "matrix.check == 'format'"
-        run: "uv run ruff format --check ."
-
-      - name: "Tests unitaires et d'intégration avec couverture"
-        if: "matrix.check == 'tests'"
-        run: "uv run pytest tests/unit tests/integration --cov=supermarket_receipt_api.checkout --cov-report=term-missing --cov-report=html"
-
-      - name: "Uploader le rapport de couverture"
-        if: "matrix.check == 'tests'"
-        uses: "actions/upload-artifact@v4"
-        with:
-          name: "coverage-report"
+          name: "couverture"
           path: "htmlcov/"
+          if-no-files-found: "error"
+          retention-days: 7
+
+  build:
+    needs: "checks"
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 5
+    steps:
+      - name: "Récupérer le code"
+        uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+
+      - name: "Préparer le projet"
+        uses: "./.github/actions/preparer"
+
+      - name: "Construire le paquet"
+        run: "uv build"
+
+      - name: "Conserver le paquet"
+        uses: "actions/upload-artifact@v7.0.1"
+        with:
+          name: "distribution"
+          path: "dist/"
+          if-no-files-found: "error"
+          retention-days: 7
+
+  commenter:
+    needs: ["checks", "build"]
+    if: github.event_name == 'pull_request'
+    runs-on: "ubuntu-latest"
+    timeout-minutes: 5
+    permissions:
+      pull-requests: "write"
+    steps:
+      - name: "Commenter la PR"
+        run: 'gh pr comment "$PR" --body "CI verte : rapport et paquet dans $RUN_URL"'
+        env:
+          GH_TOKEN: "${{ github.token }}"
+          GH_REPO: "${{ github.repository }}"
+          PR: "${{ github.event.pull_request.number }}"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+
+  image:
+    needs: "checks"
+    if: github.event_name == 'push'
+    runs-on: "ubuntu-24.04-arm"
+    timeout-minutes: 15
+    permissions:
+      contents: "read"
+      packages: "write"
+    env:
+      IMAGE: "ghcr.io/pjo20/supermarket-api"
+    steps:
+      - name: "Récupérer le code"
+        uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+
+      - name: "Tester dans Docker"
+        run: |
+          docker build -f Dockerfile.test -t supermarket-api:test .
+          docker run --rm supermarket-api:test
+
+      - name: "Construire l'image"
+        run: >-
+          docker build --build-arg APP_VERSION=${{ github.sha }}
+          -t "$IMAGE:${{ github.sha }}" .
+
+      - name: "Vérifier l'image avec PostgreSQL"
+        run: bash scripts/verify-image.sh "$IMAGE:${{ github.sha }}"
+
+      - name: "Se connecter à GHCR"
+        env:
+          TOKEN: "${{ github.token }}"
+        run: printf '%s' "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: "Publier l'image"
+        run: docker push "$IMAGE:${{ github.sha }}"
+
+      - name: "Afficher tag et digest"
+        run: |
+          echo "Tag : $IMAGE:${{ github.sha }}"
+          docker inspect --format 'Digest : {{index .RepoDigests 0}}' "$IMAGE:${{ github.sha }}"
+
+  deploy:
+    needs: "image"
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      vars.ENABLE_LOCAL_DEPLOY == 'true'
+    runs-on: ["self-hosted", "docker-td"]
+    timeout-minutes: 10
+    concurrency:
+      group: "deploy-supermarket-td"
+      cancel-in-progress: false
+    env:
+      IMAGE_TAG: "${{ github.sha }}"
+    steps:
+      - name: "Récupérer le code"
+        uses: "actions/checkout@v7.0.1"
+        with:
+          persist-credentials: false
+
+      - name: "Déployer l'API et PostgreSQL"
+        run: docker compose up -d --wait
+
+      - name: "Vérifier la version servie"
+        run: |
+          version=$(curl --fail --silent --show-error --retry 10 --retry-all-errors \
+            --retry-delay 1 --max-time 3 http://127.0.0.1:8000/version)
+          echo "Réponse de /version : $version"
+          echo "SHA attendu : $GITHUB_SHA"
+          echo "$version" | grep -q "$GITHUB_SHA"
+
+      - name: "Afficher l'état des services"
+        run: docker compose ps
