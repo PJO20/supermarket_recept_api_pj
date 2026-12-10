@@ -1,7 +1,7 @@
 """Vérifier ensemble les routes, la validation, le vrai moteur et le JSON en J2.
 
 TestClient appelle l'application en mémoire, sans serveur réseau ni conteneur.
-Les montants attendus viennent du contrat du starter, avec les pommes à 20 %.
+Les montants attendus viennent du contrat du starter, avec les pommes à 25 %.
 """
 
 from collections.abc import Iterator
@@ -103,7 +103,7 @@ def test_checkout_returns_a_rounded_weighted_line_with_its_discount(client: Test
         client (TestClient): Client en mémoire de l'application réelle.
 
     Returns:
-        None: Le test vérifie 99,5 centimes arrondis à 100, puis 20 % de remise.
+        None: Le test vérifie 99,5 centimes arrondis à 100, puis 25 % de remise.
         La requête ne modifie pas le catalogue.
     """
     response = client.post("/checkout", json={"items": [{"product_id": "apples", "quantity": 500}]})
@@ -118,13 +118,13 @@ def test_checkout_returns_a_rounded_weighted_line_with_its_discount(client: Test
                 "unit": "gram",
                 "unit_price_cents": 199,
                 "subtotal_cents": 100,
-                "discount_cents": 20,
-                "total_cents": 80,
+                "discount_cents": 25,
+                "total_cents": 75,
             }
         ],
         "subtotal_cents": 100,
-        "discount_cents": 20,
-        "total_cents": 80,
+        "discount_cents": 25,
+        "total_cents": 75,
     }
 
 
@@ -284,7 +284,7 @@ def test_catalog_exposes_the_four_products_and_their_offers(client: TestClient) 
             "unit": "gram",
             "unit_price_cents": 199,
             "promotion": "percentage",
-            "discount_percent": 20,
+            "discount_percent": 25,
         },
         "rice": {
             "product_id": "rice",

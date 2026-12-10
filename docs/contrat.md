@@ -9,7 +9,7 @@ simplifiée, pas sur une application de paiement ou une réglementation de factu
 | `product_id` | `name` | `unit` | `unit_price_cents` | Promotion |
 | --- | --- | --- | --- | --- |
 | `toothbrush` | Brosse à dents | `piece` | 99 | 3 pour le prix de 2 |
-| `apples` | Pommes | `gram` | 199 **par kilogramme** | 20 % de réduction |
+| `apples` | Pommes | `gram` | 199 **par kilogramme** | 25 % de réduction |
 | `rice` | Sac de riz | `piece` | 249 | 10 % de réduction |
 | `milk` | Brique de lait | `piece` | 100 | Aucune |
 
