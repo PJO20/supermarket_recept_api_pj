@@ -36,13 +36,13 @@ def restore_catalog() -> Iterator[None]:
 
 
 def test_make_product_takes_the_promotion_from_the_code() -> None:
-    """Associer aux pommes la remise de 20 % définie dans PROMOTIONS.
+    """Associer aux pommes la remise de 25 % définie dans PROMOTIONS.
 
     Returns:
         None: Le produit garde son prix et reçoit l'offre du code.
     """
     assert make_product("apples", "Pommes", "gram", 199) == Product(
-        "apples", "Pommes", "gram", 199, "percentage", 20
+        "apples", "Pommes", "gram", 199, "percentage", 25
     )
 
 

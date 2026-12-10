@@ -36,7 +36,7 @@ def test_startup_reads_prices_from_the_database(
         restore_catalog (None): Fixture qui remet le catalogue par défaut.
 
     Returns:
-        None: Deux laits à 110 centimes donnent 220 ; 1 kg de pommes garde 20 % de remise.
+        None: Deux laits à 110 centimes donnent 220 ; 1 kg de pommes garde 25 % de remise.
     """
     requested: list[str] = []
 
@@ -64,7 +64,7 @@ def test_startup_reads_prices_from_the_database(
 
     assert requested == ["postgresql://essai@db/supermarket"]
     assert milk.json()["total_cents"] == 220
-    assert apples.json()["discount_cents"] == 40
+    assert apples.json()["discount_cents"] == 50
     assert [product["product_id"] for product in catalog] == ["apples", "milk"]
 
 

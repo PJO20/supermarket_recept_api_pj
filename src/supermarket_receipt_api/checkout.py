@@ -36,7 +36,7 @@ class Product:
 # Un produit absent de ce dictionnaire n'a pas de promotion.
 PROMOTIONS = {
     "toothbrush": ("three_for_two", 0),
-    "apples": ("percentage", 20),
+    "apples": ("percentage", 25),
     "rice": ("percentage", 10),
 }
 
