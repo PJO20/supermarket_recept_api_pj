@@ -1,0 +1,6 @@
+*.sh text eol=lf
+*.py text eol=lf
+*.template text eol=lf
+*.env text eol=lf
+*.yaml text eol=lf
+active-color.txt text eol=lf

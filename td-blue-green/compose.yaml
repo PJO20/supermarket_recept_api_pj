@@ -1,0 +1,43 @@
+name: supermarket-blue-green
+
+# Compose publie chaque candidat sur un port libre du poste pour les tests du TD 3.
+x-api: &api
+  environment:
+    DATABASE_URL: "postgresql://supermarket:td-local@db:5432/supermarket"
+  networks: [td]
+  ports:
+    - "127.0.0.1::8000"
+  healthcheck:
+    test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+    interval: 2s
+    timeout: 3s
+    retries: 20
+
+services:
+  api-blue:
+    <<: *api
+    image: "${IMAGE_REPOSITORY:?Complétez images.env}:${BLUE_SHA:?Indiquez le SHA Blue}"
+
+  api-green:
+    <<: *api
+    image: "${IMAGE_REPOSITORY:?Complétez images.env}:${GREEN_SHA:?Indiquez le SHA Green}"
+
+  proxy:
+    image: "nginx:stable-alpine"
+    ports:
+      - "127.0.0.1:8081:80"
+    networks: [td]
+    # Au premier lancement, Nginx répond 503 en attendant la couleur validée.
+    command:
+      - "/bin/sh"
+      - "-ec"
+      - |
+        if [ ! -f /tmp/td-nginx.conf ]; then
+          echo "events {} http { server { listen 80; return 503; } }" > /tmp/td-nginx.conf
+        fi
+        exec nginx -c /tmp/td-nginx.conf -g "daemon off;"
+
+networks:
+  td:
+    external: true
+    name: "supermarket-td_default"
