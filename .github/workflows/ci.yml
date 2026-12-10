@@ -168,5 +168,10 @@ jobs:
           echo "SHA attendu : $GITHUB_SHA"
           echo "$version" | grep -q "$GITHUB_SHA"
 
+      - name: "Déployer Blue et Green avec Compose"
+        shell: bash
+        working-directory: .
+        run: bash td-blue-green/deploy.sh
+
       - name: "Afficher l'état des services"
         run: docker compose ps
